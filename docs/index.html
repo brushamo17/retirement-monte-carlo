@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* Layout idea: a planner's workbench. Inputs stay pinned on the left, results read top-down: verdict, path of wealth, policy map, sequence risk, method. */
+/* Layout idea: a planner's workbench. Inputs stay pinned on the left, results read top-down: verdict, income, path of wealth, shortfalls, policy map, sequence risk, method. */
 :root {
   color-scheme: light;
   --plane: #eef1f5;
@@ -179,51 +179,83 @@ table.data th { color: var(--ink-2); font-weight: 500; }
 details.tbl summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
 details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .tip { transition: none; } }
+/* Added for the Pyodide version */
+:root { --s4: #8a5cd6; }
+:root[data-theme="dark"] { --s4: #a587ec; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s4: #a587ec; } }
+.engine { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-2); }
+.engine::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; }
+.engine.ok::before { background: var(--good); }
+.engine.err::before { background: var(--crit); }
+.engine.busy::before { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.3; } }
+.income { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--plane) 55%, var(--surface)); }
+.income > .check { font-weight: 600; }
+.income .body { display: flex; flex-direction: column; gap: 10px; }
+.income .body[hidden] { display: none; }
+.banner { padding: 12px 16px; border-radius: 10px; border: 1px solid var(--crit); color: var(--crit-ink); background: color-mix(in srgb, var(--crit) 8%, var(--surface)); font-size: 14px; }
+.banner[hidden] { display: none; }
+body.running .results .chart, body.running .verdict { opacity: 0.72; transition: opacity .2s .25s; }
+.empty { font-size: 13.5px; color: var(--muted); padding: 18px 0; }
+@media (prefers-reduced-motion: reduce) { .engine.busy::before { animation: none; } body.running .results .chart, body.running .verdict { transition: none; } }
 </style>
 </head>
 <body>
 <div class="app">
-  <aside class="panel controls" aria-label="Simulation inputs">
+  <aside class="panel controls" id="controls" aria-label="Simulation inputs">
     <div class="brand">
       <h1>Retirement Monte Carlo</h1>
-      <p>How likely is a portfolio to fund every year of retirement? Change any input and thousands of retirements re-run instantly.</p>
+      <p>How likely is a portfolio to fund every year of retirement? This page runs the project’s Python simulator in your browser with Pyodide. Change any input and thousands of retirements re-run.</p>
+      <p class="engine busy" id="engine" role="status">Starting Python…</p>
+    </div>
+
+    <div class="group">
+      <div class="field">
+        <label for="scenario">Scenario</label>
+        <select id="scenario"><option value="custom">Custom</option></select>
+        <span class="hint" id="scenarioHint"></span>
+      </div>
     </div>
 
     <div class="group">
       <h3>Plan</h3>
       <div class="field">
         <label for="start">Starting portfolio ($)</label>
-        <input type="number" id="start" value="1000000" min="10000" step="10000">
+        <input type="number" id="start" data-plan value="1000000" min="10000" step="10000">
       </div>
       <div class="field">
-        <div class="field-row"><label for="rate">Initial withdrawal rate</label><span class="val" id="rateOut"></span></div>
-        <input type="range" id="rate" min="2" max="8" step="0.1" value="4">
-        <span class="hint" id="rateHint"></span>
+        <label for="spend">Annual spending goal ($, today’s dollars)</label>
+        <input type="number" id="spend" data-plan value="40000" min="0" step="1000">
+        <span class="hint" id="spendHint"></span>
+      </div>
+      <div class="field">
+        <div class="field-row"><label for="age">Retirement age</label><span class="val" id="ageOut"></span></div>
+        <input type="range" id="age" data-plan min="45" max="75" step="1" value="65">
       </div>
       <div class="field">
         <div class="field-row"><label for="years">Retirement length</label><span class="val" id="yearsOut"></span></div>
-        <input type="range" id="years" min="15" max="45" step="1" value="30">
+        <input type="range" id="years" data-plan min="15" max="50" step="1" value="30">
       </div>
       <div class="field">
         <div class="field-row"><label for="stock">Stocks / bonds</label><span class="val" id="stockOut"></span></div>
-        <input type="range" id="stock" min="0" max="100" step="5" value="60">
+        <input type="range" id="stock" data-plan min="0" max="100" step="5" value="60">
         <span class="hint">Rebalanced back to target every year.</span>
       </div>
       <div class="field">
         <span class="label" id="ruleLbl">Withdrawal rule</span>
         <div class="seg" role="radiogroup" aria-labelledby="ruleLbl">
-          <input type="radio" name="rule" id="ruleFixed" value="fixed" checked><label for="ruleFixed">Fixed real</label>
-          <input type="radio" name="rule" id="ruleGuard" value="guard"><label for="ruleGuard">Guardrails</label>
+          <input type="radio" name="rule" id="ruleFixed" value="fixed" data-plan checked><label for="ruleFixed">Fixed real</label>
+          <input type="radio" name="rule" id="ruleGuard" value="guardrails" data-plan><label for="ruleGuard">Guardrails</label>
         </div>
         <span class="hint" id="ruleHint"></span>
       </div>
       <div class="field">
         <div class="field-row"><label for="fee">Annual fees</label><span class="val" id="feeOut"></span></div>
-        <input type="range" id="fee" min="0" max="2" step="0.05" value="0.5">
+        <input type="range" id="fee" data-plan min="0" max="2" step="0.05" value="0.5">
       </div>
       <div class="field">
         <label for="target">Your target success rate</label>
-        <select id="target">
+        <select id="target" data-ui>
           <option value="0.75">75%</option>
           <option value="0.8">80%</option>
           <option value="0.85">85%</option>
@@ -235,30 +267,76 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
     </div>
 
     <div class="group">
+      <h3>Guaranteed income</h3>
+      <div class="income">
+        <label class="check"><input type="checkbox" id="ssOn" data-plan> <span>Social Security</span></label>
+        <div class="body" id="ssBody" hidden>
+          <div class="field">
+            <label for="ssAmt">Benefit at full retirement age, 67 ($/yr)</label>
+            <input type="number" id="ssAmt" data-plan value="30000" min="0" step="1000">
+          </div>
+          <div class="field">
+            <div class="field-row"><label for="ssAge">Claiming age</label><span class="val" id="ssAgeOut"></span></div>
+            <input type="range" id="ssAge" data-plan min="62" max="70" step="1" value="67">
+            <span class="hint" id="ssHint">Claiming early cuts the benefit (70% at 62); waiting raises it 8% a year (124% at 70). Rises with inflation.</span>
+          </div>
+        </div>
+      </div>
+      <div class="income">
+        <label class="check"><input type="checkbox" id="penOn" data-plan> <span>Pension</span></label>
+        <div class="body" id="penBody" hidden>
+          <div class="grid2">
+            <div class="field"><label for="penAmt">Amount ($/yr)</label><input type="number" id="penAmt" data-plan value="20000" min="0" step="1000"></div>
+            <div class="field"><label for="penAge">Starts at age</label><input type="number" id="penAge" data-plan value="65" min="40" max="90" step="1"></div>
+          </div>
+          <label class="check"><input type="checkbox" id="penCola" data-plan> <span>Rises with inflation (COLA). Most private pensions don’t, so their real value shrinks every year.</span></label>
+        </div>
+      </div>
+      <div class="income">
+        <label class="check"><input type="checkbox" id="annOn" data-plan> <span>Lifetime annuity</span></label>
+        <div class="body" id="annBody" hidden>
+          <div class="field">
+            <label for="annAmt">Premium, paid from the portfolio at retirement ($)</label>
+            <input type="number" id="annAmt" data-plan value="250000" min="0" step="10000">
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Annuity type">
+            <input type="radio" name="annType" id="annReal" value="real" data-plan checked><label for="annReal">Inflation-adjusted</label>
+            <input type="radio" name="annType" id="annFixed" value="fixed" data-plan><label for="annFixed">Fixed dollars</label>
+          </div>
+          <span class="hint" id="annHint">Priced with the package’s mortality model and a 5% insurer load.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
       <h3>Return model</h3>
       <div class="field">
         <span class="label" id="modelLbl">Distribution</span>
         <div class="seg" role="radiogroup" aria-labelledby="modelLbl">
-          <input type="radio" name="model" id="modelN" value="normal" checked><label for="modelN">Lognormal</label>
-          <input type="radio" name="model" id="modelT" value="fat"><label for="modelT">Fat tails</label>
+          <input type="radio" name="model" id="modelN" value="lognormal" checked><label for="modelN">Lognormal</label>
+          <input type="radio" name="model" id="modelT" value="fat_tailed"><label for="modelT">Fat tails</label>
+          <input type="radio" name="model" id="modelB" value="bootstrap"><label for="modelB">History</label>
         </div>
+        <span class="hint" id="modelHint"></span>
       </div>
       <div class="field">
         <label for="preset">Capital market assumptions</label>
         <select id="preset">
-          <option value="hist">US history 1928–2025</option>
-          <option value="low">Muted forward-looking</option>
+          <option value="historical">US history 1928–2025</option>
+          <option value="muted">Muted forward-looking</option>
           <option value="custom">Custom</option>
         </select>
         <span class="hint">Annual real (after-inflation) returns. Default: S&amp;P 500 and 10-year Treasuries, 1928–2025 (Damodaran, NYU), deflated by CPI.</span>
       </div>
       <div class="grid2">
-        <div class="field"><label for="ms">Stock mean %</label><input type="number" id="ms" step="0.1"></div>
-        <div class="field"><label for="ss">Stock st. dev. %</label><input type="number" id="ss" step="0.5" min="0"></div>
-        <div class="field"><label for="mb">Bond mean %</label><input type="number" id="mb" step="0.1"></div>
-        <div class="field"><label for="sb">Bond st. dev. %</label><input type="number" id="sb" step="0.5" min="0"></div>
-        <div class="field"><label for="rho">Correlation ρ</label><input type="number" id="rho" step="0.05" min="-0.95" max="0.95"></div>
+        <div class="field"><label for="ms">Stock mean %</label><input type="number" id="ms" data-market step="0.1"></div>
+        <div class="field"><label for="ss">Stock st. dev. %</label><input type="number" id="ss" data-market step="0.5" min="0"></div>
+        <div class="field"><label for="mb">Bond mean %</label><input type="number" id="mb" data-market step="0.1"></div>
+        <div class="field"><label for="sb">Bond st. dev. %</label><input type="number" id="sb" data-market step="0.5" min="0"></div>
+        <div class="field"><label for="rho">Correlation ρ</label><input type="number" id="rho" data-market step="0.05" min="-0.95" max="0.95"></div>
+        <div class="field"><label for="infl">Inflation %</label><input type="number" id="infl" data-market step="0.1"></div>
       </div>
+      <span class="hint">Inflation only matters for fixed-dollar income (a pension without COLA or a fixed annuity); everything else is in today’s dollars.</span>
     </div>
 
     <details class="adv">
@@ -278,18 +356,20 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
           <input type="number" id="seed" value="3044" step="1">
           <span class="hint">Same seed, same paths. Change it to see sampling noise.</span>
         </div>
-        <label class="check"><input type="checkbox" id="anti"> <span>Antithetic variates: pair each path with its mirror image (−z) to reduce variance.</span></label>
+        <label class="check"><input type="checkbox" id="anti"> <span>Antithetic variates: pair each path with its mirror image (−z) to reduce variance. Not available for the History model.</span></label>
       </div>
     </details>
   </aside>
 
   <main class="results">
+    <div class="banner" id="error" role="alert" hidden></div>
+
     <section class="panel verdict" aria-label="Summary">
       <div class="tile hero">
         <span class="k">Estimated success under these assumptions</span>
         <span class="v" id="tSucc">–</span>
-        <span class="pill" id="tPill">–</span>
-        <span class="s" id="tSuccSub"></span>
+        <span class="pill" id="tPill">Starting Python in your browser…</span>
+        <span class="s" id="tSuccSub">The first visit downloads Python and NumPy (about 15 MB); after that the browser caches them.</span>
         <span class="s" id="tAlt"></span>
       </div>
       <div class="tile">
@@ -303,10 +383,20 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
         <span class="s">10th percentile, today’s dollars</span>
       </div>
       <div class="tile">
-        <span class="k" id="t4k">When it fails</span>
+        <span class="k" id="t4k">When it runs short</span>
         <span class="v" id="t4v">–</span>
         <span class="s" id="t4s"></span>
       </div>
+    </section>
+
+    <section class="panel card">
+      <div class="card-head">
+        <h2>Where each year’s spending comes from</h2>
+        <div class="legend" id="incLegend"></div>
+      </div>
+      <p class="hint">Planned spending by age, in today’s dollars. Guaranteed income pays first; the portfolio covers the gap.</p>
+      <div class="chart" id="inc"></div>
+      <p class="insight" id="incInsight"></p>
     </section>
 
     <section class="panel card">
@@ -325,12 +415,21 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
 
     <section class="panel card">
       <div class="card-head">
-        <h2>Success by withdrawal rate and stock allocation</h2>
-        <p>Every cell runs the same set of return paths (common random numbers), so differences between cells come from the policy, not from sampling noise. Click a cell to load it.</p>
+        <h2>When the money runs short</h2>
+        <p>Share of all simulated retirements whose portfolio first falls short of the plan at each age.</p>
+      </div>
+      <div class="chart" id="short"></div>
+      <p class="insight" id="shortInsight"></p>
+    </section>
+
+    <section class="panel card">
+      <div class="card-head">
+        <h2>Success by spending level and stock allocation</h2>
+        <p>Every cell runs the same set of return paths (common random numbers), so differences between cells come from the policy, not from sampling noise. Income stays as set. Click a cell to load it.</p>
       </div>
       <div class="heat-wrap"><div class="heat" id="heat" role="grid" aria-label="Success probability heatmap"></div></div>
       <div class="heat-axis">
-        <span>Rows: share in stocks. Columns: initial withdrawal rate.</span>
+        <span>Rows: share in stocks. Columns: spending goal as a % of the starting portfolio.</span>
         <span class="ramp">0%<i></i>100% success</span>
       </div>
       <div class="status" id="heatStatus"></div>
@@ -368,24 +467,28 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
       <h2>How the model works</h2>
       <div class="method">
         <div>
-          <h3>Returns</h3>
-          <p>Each simulated year draws real stock and bond returns. In lognormal mode, log-returns are bivariate normal and correlated through a Cholesky factor: <span class="mono">z<sub>b</sub> = ρz<sub>s</sub> + √(1−ρ²)·z₂</span>. The log-space parameters, including ρ, are solved so that the arithmetic means, standard deviations and correlation match the inputs exactly. Fat-tail mode is a two-regime mixture: 10% of years have twice the volatility, for stocks and bonds together, with the same mean and overall volatility, so crashes are more frequent.</p>
+          <h3>One codebase</h3>
+          <p>Nothing on this page is computed in JavaScript. <a href="https://pyodide.org">Pyodide</a> runs Python and NumPy in the browser (WebAssembly), the page loads the project’s <span class="mono">retirement_mc</span> package, and <span class="mono">retirement_mc/web.py</span> turns the inputs into a plan and the results into chart data. The numbers match <span class="mono">run_example.py</span> and are checked by the same test suite.</p>
         </div>
         <div>
-          <h3>Spending</h3>
-          <p>Fees are charged on assets each year. Withdrawals come out at the start of each year in today’s dollars, so the fixed rule is the inflation-adjusted “4% rule” framing. A path fails in the first year the balance cannot cover that year’s withdrawal, or if spending ever falls below 80% of the starting amount. Guardrails follow a simplified Guyton–Klinger rule: if the current withdrawal rate drifts 20% above the starting rate, spending is cut 10% (skipped in the final 15 years); if it drifts 20% below, spending rises 10%.</p>
+          <h3>Returns</h3>
+          <p>Each simulated year draws real stock and bond returns. In lognormal mode, log-returns are bivariate normal and correlated through a Cholesky factor, with the log-space parameters solved so that the arithmetic means, standard deviations and correlation match the inputs exactly. Fat-tail mode is a two-regime mixture: 10% of years have twice the volatility, for stocks and bonds together. History mode stitches together random 5-year blocks of actual 1928–2025 returns.</p>
+        </div>
+        <div>
+          <h3>Income and spending</h3>
+          <p>Spending is a total goal in today’s dollars. Social Security, pensions and annuities pay first and the portfolio covers the rest, withdrawn at the start of each year; fees are charged on assets. Social Security uses SSA’s claiming factors and rises with inflation. Annuities are bought at retirement and priced from a Gompertz mortality model. A path fails in the first year the portfolio can’t cover the gap, or if spending falls below 80% of the goal. Guardrails follow a simplified Guyton–Klinger rule.</p>
         </div>
         <div>
           <h3>Estimation</h3>
-          <p>Success probability is <span class="mono">p̂ = successes ⁄ N</span>, with standard error <span class="mono">√(p̂(1−p̂)⁄N)</span> and a 95% Wilson score interval, which stays honest even when every path succeeds. With antithetic variates on, the SE and interval come from the variance of pair averages over N⁄2 pairs. The interval covers sampling error only, not uncertainty about the assumptions themselves. A seeded generator (Mulberry32 with Box–Muller normals) makes every run reproducible.</p>
+          <p>Success probability is <span class="mono">p̂ = successes ⁄ N</span>, with standard error <span class="mono">√(p̂(1−p̂)⁄N)</span> and a 95% Wilson score interval. With antithetic variates on, the SE and interval come from the variance of pair averages. The interval covers sampling error only, not uncertainty about the assumptions themselves. NumPy’s seeded PCG64 generator makes every run reproducible.</p>
         </div>
         <div>
-          <h3>Not modeled</h3>
+          <h3>Not modeled here</h3>
           <ul>
-            <li>Taxes, Social Security, pensions and annuity income</li>
-            <li>Mortality: the horizon is fixed, not a life expectancy</li>
-            <li>Mean reversion, regimes and inflation shocks: years are independent and identically distributed</li>
-            <li>Spending changes over retirement beyond the guardrail rule</li>
+            <li>Taxes and account types</li>
+            <li>Random lifespans: the demo uses a fixed horizon (the Python package can draw lifespans from a mortality model)</li>
+            <li>Spousal and survivor benefits</li>
+            <li>Inflation shocks: inflation is a constant rate</li>
           </ul>
         </div>
       </div>
@@ -398,32 +501,43 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
   "use strict";
   const $ = (id) => document.getElementById(id);
 
-  const PRESETS = {
-    hist: { ms: 8.6, ss: 19.3, mb: 1.8, sb: 8.9, rho: 0.09 },
-    low:  { ms: 5.5, ss: 17, mb: 1.5, sb: 6, rho: 0.20 }
+  // ======================================================================
+  // Talking to Python
+  // worker.js loads Pyodide and the retirement_mc package in a background
+  // thread. callPython("run", inputs) sends the inputs as JSON to
+  // retirement_mc.web.run() and resolves with the parsed JSON it returns.
+  // ======================================================================
+  const worker = new Worker("worker.js", { type: "module" });
+  const waiting = new Map();
+  let nextId = 1;
+  function callPython(fn, payload) {
+    return new Promise((resolve) => {
+      const id = nextId++;
+      waiting.set(id, resolve);
+      worker.postMessage({ id, fn, payload: JSON.stringify(payload || {}) });
+    });
+  }
+  worker.onmessage = (event) => {
+    const msg = event.data;
+    if (msg.type === "status") return setEngine(msg.text, "busy");
+    if (msg.type === "ready") return setEngine(msg.text + " · running in your browser", "ok");
+    if (msg.type === "fatal") {
+      setEngine("Python failed to start", "err");
+      return showError("Couldn’t start Python in this browser: " + msg.text + ". Try reloading, or a recent version of Chrome, Edge, Firefox or Safari.");
+    }
+    const resolve = waiting.get(msg.id);
+    waiting.delete(msg.id);
+    resolve(JSON.parse(msg.result));
   };
+  worker.onerror = (e) => { setEngine("Python failed to start", "err"); showError("Couldn’t load the simulator: " + (e.message || "network error") + "."); };
 
-  // ---------- random numbers ----------
-  function mulberry32(a) {
-    return function () {
-      a |= 0; a = (a + 0x6D2B79F5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  function makeNormal(rng) {
-    let spare = null;
-    return function () {
-      if (spare !== null) { const s = spare; spare = null; return s; }
-      let u = 0; while (u === 0) u = rng();
-      const v = rng(), r = Math.sqrt(-2 * Math.log(u));
-      spare = r * Math.sin(2 * Math.PI * v);
-      return r * Math.cos(2 * Math.PI * v);
-    };
-  }
+  function setEngine(text, state) { const el = $("engine"); el.textContent = text; el.className = "engine " + state; }
+  function showError(text) { const el = $("error"); el.textContent = text; el.hidden = false; }
+  function hideError() { $("error").hidden = true; }
 
-  // ---------- formatting ----------
+  // ======================================================================
+  // Formatting
+  // ======================================================================
   function money(v) {
     const a = Math.abs(v);
     if (a >= 1e6) return "$" + (v / 1e6).toFixed(a >= 1e7 ? 1 : 2) + "M";
@@ -438,223 +552,155 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
     return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
   }
 
-  // ---------- inputs ----------
-  function readCfg() {
+  // ======================================================================
+  // Reading and filling the form
+  // The object readForm() builds is exactly what retirement_mc.web expects.
+  // ======================================================================
+  let SETUP = null;   // presets from retirement_mc.web.setup()
+
+  function readForm() {
     const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) ? v : d; };
+    const radio = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+    const preset = $("preset").value;
+    const market = preset !== "custom" ? preset : {
+      stock_mean: num("ms", 8.6) / 100, stock_sd: Math.max(0, num("ss", 19.3)) / 100,
+      bond_mean: num("mb", 1.8) / 100, bond_sd: Math.max(0, num("sb", 8.9)) / 100,
+      correlation: Math.max(-0.95, Math.min(0.95, num("rho", 0.09))), inflation: num("infl", 3) / 100
+    };
     return {
-      S: Math.max(1000, num("start", 1e6)),
-      rate: num("rate", 4) / 100,
-      T: Math.round(num("years", 30)),
-      stock: num("stock", 60),
-      rule: document.querySelector('input[name=rule]:checked').value,
+      portfolio: Math.max(0, num("start", 1e6)),
+      spending: Math.max(0, num("spend", 40000)),
+      retirement_age: Math.round(num("age", 65)),
+      years: Math.round(num("years", 30)),
+      stock_share: num("stock", 60) / 100,
       fee: num("fee", 0.5) / 100,
-      model: document.querySelector('input[name=model]:checked').value,
-      ms: num("ms", 8) / 100, ss: Math.max(0, num("ss", 19)) / 100,
-      mb: num("mb", 2.5) / 100, sb: Math.max(0, num("sb", 8)) / 100,
-      rho: Math.max(-0.95, Math.min(0.95, num("rho", 0.1))),
-      N: parseInt($("nsim").value, 10),
+      rule: radio("rule"),
+      model: radio("model"),
+      market,
+      n_paths: parseInt($("nsim").value, 10),
       seed: Math.round(num("seed", 3044)),
-      target: num("target", 0.9),
-      preset: $("preset").value,
-      anti: $("anti").checked
+      antithetic: $("anti").checked,
+      social_security: { enabled: $("ssOn").checked, benefit_at_fra: Math.max(0, num("ssAmt", 30000)), claim_age: num("ssAge", 67) },
+      pension: { enabled: $("penOn").checked, amount: Math.max(0, num("penAmt", 20000)), start_age: Math.round(num("penAge", 65)), inflation_adjusted: $("penCola").checked },
+      annuity: { enabled: $("annOn").checked, premium: Math.max(0, num("annAmt", 250000)), inflation_adjusted: radio("annType") === "real" }
     };
   }
 
-  // ---------- calibration (arithmetic mean, sd and correlation are matched exactly) ----------
-  // Regimes: [probabilities, volatility multipliers]. "fat" = 10% of years at twice the volatility.
-  const REGIMES = { normal: [[1], [1]], fat: [[0.9, 0.1], [1, 2]] };
-  function bisect(f, lo, hi) {
-    let flo = f(lo);
-    for (let i = 0; i < 200 && hi - lo > 1e-12; i++) {
-      const mid = (lo + hi) / 2, fm = f(mid);
-      if ((fm < 0) === (flo < 0)) { lo = mid; flo = fm; } else hi = mid;
-    }
-    return (lo + hi) / 2;
-  }
-  function mixExp(model, a, sig) {
-    const [p, k] = REGIMES[model]; let s = 0;
-    for (let i = 0; i < p.length; i++) s += p[i] * Math.exp(0.5 * (a * k[i] * sig) ** 2);
-    return s;
-  }
-  // Log-space (mu, sigma) so that 1 + R = exp(mu + sigma * k * z) has the target arithmetic mean and sd.
-  function calibMarginal(mean, sd, model) {
-    if (sd <= 0) return [Math.log(1 + mean), 0];
-    const target = 1 + (sd * sd) / ((1 + mean) ** 2);
-    const sig = bisect((x) => mixExp(model, 2, x) / mixExp(model, 1, x) ** 2 - target, 0, 3);
-    return [Math.log(1 + mean) - Math.log(mixExp(model, 1, sig)), sig];
-  }
-  function arithCorr(r, ss, sb, model) {
-    const [p, k] = REGIMES[model]; let exy = 0;
-    for (let i = 0; i < p.length; i++) exy += p[i] * Math.exp(0.5 * k[i] * k[i] * (ss * ss + sb * sb + 2 * r * ss * sb));
-    const ex = mixExp(model, 1, ss), ey = mixExp(model, 1, sb);
-    return (exy - ex * ey) / Math.sqrt((mixExp(model, 2, ss) - ex * ex) * (mixExp(model, 2, sb) - ey * ey));
-  }
-  // Log-space correlation that produces the requested correlation of arithmetic returns.
-  function calibCorr(target, ss, sb, model) {
-    if (ss <= 0 || sb <= 0) return 0;
-    const f = (r) => arithCorr(r, ss, sb, model) - target;
-    if (f(-0.999999) > 0) return -0.999999;
-    if (f(0.999999) < 0) return 0.999999;
-    return bisect(f, -0.999999, 0.999999);
+  function fillPlan(p) {
+    $("start").value = p.portfolio; $("spend").value = p.spending;
+    $("age").value = p.retirement_age; $("years").value = p.years;
+    $("stock").value = Math.round(p.stock_share * 100); $("fee").value = +(p.fee * 100).toFixed(2);
+    $(p.rule === "guardrails" ? "ruleGuard" : "ruleFixed").checked = true;
+    const ss = p.social_security, pe = p.pension, an = p.annuity;
+    $("ssOn").checked = ss.enabled; $("ssAmt").value = ss.benefit_at_fra; $("ssAge").value = ss.claim_age;
+    $("penOn").checked = pe.enabled; $("penAmt").value = pe.amount; $("penAge").value = pe.start_age; $("penCola").checked = pe.inflation_adjusted;
+    $("annOn").checked = an.enabled; $("annAmt").value = an.premium; $(an.inflation_adjusted ? "annReal" : "annFixed").checked = true;
   }
 
-  // ---------- return generation (cached; common random numbers) ----------
-  const mainCache = { key: null }, altCache = { key: null };
-  function getReturns(c, store = mainCache) {
-    const key = [c.N, c.T, c.seed, c.model, c.ms, c.ss, c.mb, c.sb, c.rho, c.anti].join("|");
-    if (store.key === key) return store;
-    const { N, T } = c, model = c.model;
-    const Rs = new Float64Array(N * T), Rb = new Float64Array(N * T);
-    const rng = mulberry32(c.seed), nrm = makeNormal(rng);
-    const [lmS, lsS] = calibMarginal(c.ms, c.ss, model);
-    const [lmB, lsB] = calibMarginal(c.mb, c.sb, model);
-    const rho = calibCorr(c.rho, lsS, lsB, model), rc = Math.sqrt(1 - rho * rho);
-    const [probs, mults] = REGIMES[model];
-    const step = c.anti ? 2 : 1;
-    for (let i = 0; i < N; i += step) {
-      for (let t = 0; t < T; t++) {
-        const z1 = nrm(), z2 = nrm();
-        const k = probs.length > 1 && rng() < probs[1] ? mults[1] : 1;   // regime shared by both assets
-        for (let a = 0; a < step && i + a < N; a++) {
-          const sg = a ? -1 : 1;
-          const e1 = sg * z1 * k, e2 = sg * (rho * z1 + rc * z2) * k;
-          const idx = (i + a) * T + t;
-          Rs[idx] = Math.exp(lmS + lsS * e1) - 1;
-          Rb[idx] = Math.exp(lmB + lsB * e2) - 1;
-        }
-      }
-    }
-    Object.assign(store, { key, Rs, Rb, N, T });
-    return store;
-  }
-
-  // ---------- one retirement path ----------
-  // Success = every year's spending was funded AND spending never fell below FLOOR x the starting amount.
-  const FLOOR = 0.8;
-  const OUT = { fail: 0, B: 0, minW: 0, cut: 0, ok: 1 };
-  function runPath(Rs, Rb, off, T, w, fee, rate, guard, bal, boff) {
-    let B = 1, W = rate, minW = rate, cut = 0, fail = 0;
-    if (bal) bal[boff] = 1;
-    for (let t = 0; t < T; t++) {
-      if (guard && t > 0 && B > 0) {
-        const cwr = W / B;
-        if (cwr > rate * 1.2 && T - t > 15) { W *= 0.9; cut = 1; }
-        else if (cwr < rate * 0.8) W *= 1.1;
-      }
-      if (B < W) {
-        // Shortfall: this year only what is left can be spent, and nothing in later years.
-        fail = t + 1;
-        minW = t + 1 < T ? 0 : Math.min(minW, B);
-        B = 0;
-        if (bal) for (let u = t + 1; u <= T; u++) bal[boff + u] = 0;
-        break;
-      }
-      if (W < minW) minW = W;          // spending actually funded this year
-      const r = (1 + w * Rs[off + t] + (1 - w) * Rb[off + t]) * (1 - fee) - 1;   // fee charged on assets
-      B = (B - W) * (1 + r);
-      if (bal) bal[boff + t + 1] = B;
-    }
-    OUT.fail = fail; OUT.B = B; OUT.minW = minW; OUT.cut = cut;
-    OUT.ok = !fail && minW >= FLOOR * rate - 1e-12 ? 1 : 0;
-  }
-
-  function seStats(okArr, N, anti) {
-    let s = 0; for (let i = 0; i < N; i++) s += okArr[i];
-    const p = s / N;
-    let se;
-    if (anti) {
-      const M = N / 2; let ss = 0;
-      for (let k = 0; k < M; k++) { const m = (okArr[2 * k] + okArr[2 * k + 1]) / 2; ss += (m - p) * (m - p); }
-      se = Math.sqrt(ss / (M - 1) / M);
-    } else se = Math.sqrt(p * (1 - p) / N);
-    return { p, se, naive: Math.sqrt(p * (1 - p) / N) };
-  }
-
-  // Wilson score interval: stays inside [0, 1] and never claims zero uncertainty at 0% or 100%.
-  function wilson(p, n, z = 1.96) {
-    const d = 1 + (z * z) / n, center = (p + (z * z) / (2 * n)) / d;
-    const half = (z / d) * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
-    return [Math.max(0, center - half), Math.min(1, center + half)];
-  }
-
-  // Success rate of the same plan under a different set of market assumptions (same seed and settings).
-  function altSuccess(c) {
-    const alt = c.preset === "low" ? PRESETS.hist : PRESETS.low;
-    const ac = { ...c, ms: alt.ms / 100, ss: alt.ss / 100, mb: alt.mb / 100, sb: alt.sb / 100, rho: alt.rho };
-    const R = getReturns(ac, altCache), w = c.stock / 100, guard = c.rule === "guard";
-    let ok = 0;
-    for (let i = 0; i < c.N; i++) { runPath(R.Rs, R.Rb, i * c.T, c.T, w, c.fee, c.rate, guard, null, 0); ok += OUT.ok; }
-    return { p: ok / c.N, label: c.preset === "low" ? "US history 1928–2025 assumptions" : "muted forward-looking assumptions" };
-  }
-
-  function quantileSorted(a, q) { return a[Math.min(a.length - 1, Math.max(0, Math.floor(q * (a.length - 1))))]; }
-
-  // ---------- main simulation ----------
-  function simulate(c, R) {
-    const { N, T } = c, w = c.stock / 100, guard = c.rule === "guard";
-    const bal = new Float64Array(N * (T + 1)), ok = new Uint8Array(N), fails = [], endB = new Float64Array(N);
-    const minW = new Float64Array(N); let cuts = 0, below = 0;
-    for (let i = 0; i < N; i++) {
-      runPath(R.Rs, R.Rb, i * T, T, w, c.fee, c.rate, guard, bal, i * (T + 1));
-      ok[i] = OUT.ok; if (OUT.fail) fails.push(OUT.fail);
-      endB[i] = OUT.B; minW[i] = OUT.minW; cuts += OUT.cut;
-      if (OUT.minW < FLOOR * c.rate - 1e-12) below++;
-    }
-    const st = seStats(ok, N, c.anti);
-    // percentiles by year
-    const qs = [0.1, 0.25, 0.5, 0.75, 0.9];
-    const pcts = qs.map(() => new Float64Array(T + 1));
-    const tmp = new Float64Array(N);
-    for (let t = 0; t <= T; t++) {
-      for (let i = 0; i < N; i++) tmp[i] = bal[i * (T + 1) + t];
-      tmp.sort();
-      qs.forEach((q, j) => { pcts[j][t] = quantileSorted(tmp, q); });
-    }
-    // fraction still funded after year t
-    const alive = new Float64Array(T + 1); alive[0] = 1;
-    const failCount = new Int32Array(T + 2); fails.forEach((f) => failCount[f]++);
-    let cum = 0; for (let t = 1; t <= T; t++) { cum += failCount[t]; alive[t] = 1 - cum / N; }
-    const endSorted = Float64Array.from(endB).sort();
-    const failsSorted = fails.slice().sort((a, b) => a - b);
-    const minWSorted = Float64Array.from(minW).sort();
-
-    // sequence risk: portfolio returns per path
-    const L = Math.min(10, Math.floor(T / 2));
-    const first = new Float64Array(N), last = new Float64Array(N), whole = new Float64Array(N);
-    for (let i = 0; i < N; i++) {
-      let a = 0, b = 0, s = 0; const off = i * T;
-      for (let t = 0; t < T; t++) {
-        const lr = Math.log(Math.max(1e-9, (1 + w * R.Rs[off + t] + (1 - w) * R.Rb[off + t]) * (1 - c.fee)));
-        s += lr; if (t < L) a += lr; if (t >= T - L) b += lr;
-      }
-      first[i] = a / L; last[i] = b / L; whole[i] = s / T;
-    }
-    function quintiles(arr) {
-      const idx = Array.from({ length: N }, (_, i) => i).sort((x, y) => arr[x] - arr[y]);
-      const out = [];
-      for (let q = 0; q < 5; q++) {
-        const lo = Math.floor(q * N / 5), hi = Math.floor((q + 1) * N / 5);
-        let s = 0, rs = 0; for (let j = lo; j < hi; j++) { s += ok[idx[j]]; rs += arr[idx[j]]; }
-        out.push({ succ: s / (hi - lo), ret: Math.exp(rs / (hi - lo)) - 1 });
-      }
-      return out;
-    }
-    const qFirst = quintiles(first), qLast = quintiles(last);
-
-    // median-return path, reordered
-    const order = Array.from({ length: N }, (_, i) => i).sort((x, y) => whole[x] - whole[y]);
-    const mid = order[Math.floor(N / 2)];
-    const rets = []; for (let t = 0; t < T; t++) rets.push((1 + w * R.Rs[mid * T + t] + (1 - w) * R.Rb[mid * T + t]) * (1 - c.fee) - 1);
-    const variants = [rets.slice().sort((a, b) => a - b), rets.slice(), rets.slice().sort((a, b) => b - a)].map((r) => {
-      const arr = Float64Array.from(r), b = new Float64Array(T + 1);
-      runPath(arr, arr, 0, T, 1, 0, c.rate, guard, b, 0);
-      return { bal: b, fail: OUT.fail, end: OUT.B };
+  function applyScenario(key) {
+    const sc = SETUP.scenarios[key];
+    $("scenarioHint").textContent = sc ? sc.description : "Your own inputs. Pick a scenario to load a preset.";
+    if (!sc) return;
+    const d = SETUP.defaults, i = sc.inputs;
+    fillPlan({
+      ...d, ...i,
+      social_security: { ...d.social_security, ...(i.social_security || {}) },
+      pension: { ...d.pension, ...(i.pension || {}) },
+      annuity: { ...d.annuity, ...(i.annuity || {}) }
     });
-
-    return { c, st, pcts, alive, endSorted, failsSorted, minWSorted, cuts, below, qFirst, qLast, L, variants, geo: Math.exp(whole[mid]) - 1 };
   }
 
-  // ---------- tooltip helper ----------
+  function fillMarket(key) {
+    const m = SETUP.markets[key]; if (!m) return;
+    const f = (x, d = 1) => +(x * 100).toFixed(d);
+    $("ms").value = f(m.stock_mean); $("ss").value = f(m.stock_sd); $("mb").value = f(m.bond_mean);
+    $("sb").value = f(m.bond_sd); $("rho").value = +m.correlation.toFixed(2); $("infl").value = f(m.inflation);
+  }
+
+  // Show or hide the income details and labels that depend only on the form.
+  function syncForm(c) {
+    $("ssBody").hidden = !c.social_security.enabled;
+    $("penBody").hidden = !c.pension.enabled;
+    $("annBody").hidden = !c.annuity.enabled;
+    const boot = c.model === "bootstrap";
+    ["ms", "ss", "mb", "sb", "rho"].forEach((id) => { $(id).disabled = boot; });
+    $("anti").disabled = boot;
+    $("modelHint").textContent = {
+      lognormal: "Bell-shaped log returns, matched to the means, volatilities and correlation below.",
+      fat_tailed: "Same means and volatility, but 10% of years are twice as volatile, so crashes are more common.",
+      bootstrap: "Replays random 5-year runs of actual 1928–2025 returns. The return assumptions below don’t apply."
+    }[c.model];
+    const anyIncome = c.social_security.enabled || c.pension.enabled || c.annuity.enabled;
+    $("spendHint").textContent = c.portfolio > 0 ? `${pct(c.spending / c.portfolio)} of the starting portfolio${anyIncome ? ", before guaranteed income" : ""}` : "";
+    $("ageOut").textContent = c.retirement_age;
+    $("yearsOut").textContent = `${c.years} years, to age ${c.retirement_age + c.years}`;
+    $("stockOut").textContent = `${Math.round(c.stock_share * 100)}% / ${100 - Math.round(c.stock_share * 100)}%`;
+    $("feeOut").textContent = (c.fee * 100).toFixed(2) + "%";
+    $("ssAgeOut").textContent = c.social_security.claim_age;
+    $("ruleHint").textContent = c.rule === "guardrails"
+      ? "Spending flexes: cut 10% when the withdrawal rate runs 20% high, raise 10% when 20% low. Success also requires spending to stay at or above 80% of the goal."
+      : "Same inflation-adjusted amount every year, whatever markets do.";
+  }
+
+  // Labels that need numbers from Python (Social Security amount, annuity payout).
+  function syncFromResults(out, c) {
+    const n = out.notes;
+    if (n.social_security_amount !== undefined) {
+      const share = c.social_security.benefit_at_fra > 0 ? n.social_security_amount / c.social_security.benefit_at_fra : 1;
+      $("ssHint").textContent = `Claiming at ${c.social_security.claim_age} pays ${moneyFull(n.social_security_amount)}/yr, ${pct(share, 0)} of the full benefit, and rises with inflation. Range: 70% at 62 to 124% at 70.`;
+    }
+    if (n.annuity_payout_rate !== undefined) {
+      $("annHint").textContent = `Pays ${pct(n.annuity_payout_rate, 2)} of the premium, ${moneyFull(n.annuity_payment)}/yr for life${c.annuity.inflation_adjusted ? ", rising with inflation" : " in fixed dollars"}. Priced from the package’s mortality model with a 5% insurer load.`;
+    }
+  }
+
+  // ======================================================================
+  // Running: always simulate the latest inputs, never pile up stale runs.
+  // ======================================================================
+  let timer = null, queued = null, busy = false;
+  let lastOut = null, lastCfg = null, lastGrid = null, gridKey = null;
+
+  function schedule(ms = 150) {
+    clearTimeout(timer);
+    timer = setTimeout(() => { queued = readForm(); syncForm(queued); pump(); }, ms);
+  }
+
+  async function pump() {
+    if (busy || !queued) return;
+    busy = true;
+    document.body.classList.add("running");
+    const cfg = queued; queued = null;
+    const out = await callPython("run", cfg);
+    if (out.ok) {
+      hideError();
+      lastOut = out; lastCfg = cfg;
+      syncFromResults(out, cfg);
+      renderAll();
+      // The grid is slower (99 simulations), so it runs only when nothing newer is waiting.
+      const key = JSON.stringify({ ...cfg, stock_share: null });
+      if (key === gridKey) renderHeat(lastGrid, cfg);
+      else if (!queued) {
+        $("heatStatus").textContent = "Updating the grid…";
+        const g = await callPython("grid", cfg);
+        if (g.ok) { gridKey = key; lastGrid = g; renderHeat(g, lastCfg); }
+      }
+    } else {
+      showError("Check the inputs: " + out.error + ".");
+    }
+    busy = false;
+    document.body.classList.remove("running");
+    pump();
+  }
+
+  function renderAll() {
+    if (!lastOut) return;
+    renderSummary(lastOut, lastCfg); renderIncome(lastOut); renderFan(lastOut); renderShort(lastOut);
+    renderSeq(lastOut); renderQuint(lastOut); renderInsights(lastOut);
+  }
+
+  // ======================================================================
+  // Charts (SVG drawn by hand)
+  // ======================================================================
   function tipFor(container) {
     let tip = container.querySelector(".tip");
     if (!tip) { tip = document.createElement("div"); tip.className = "tip"; tip.setAttribute("role", "status"); container.appendChild(tip); }
@@ -669,35 +715,109 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
       hide() { tip.style.opacity = 0; }
     };
   }
+  const row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
+  const swatchRow = (color, k, v) => `<div class="row"><span><i class="sw" style="background:${color}"></i>${k}</span><b>${v}</b></div>`;
 
-  // ---------- fan chart ----------
-  function renderFan(res) {
-    const el = $("fan"), { c, pcts, alive } = res, T = c.T, S = c.S;
-    const W = Math.max(300, el.clientWidth), H = Math.round(Math.max(230, Math.min(340, W * 0.42)));
-    const m = { l: 58, r: 14, t: 10, b: 30 };
-    const dataMax = Math.max(...pcts[4]) * S;
-    const stepY = niceStep(dataMax, 4), yMax = Math.max(stepY, Math.ceil(dataMax / stepY) * stepY);
-    const x = (t) => m.l + (t / T) * (W - m.l - m.r);
-    const y = (v) => H - m.b - (v * S / yMax) * (H - m.t - m.b);
+  // Shared y grid with money labels; returns the svg markup.
+  function moneyGrid(W, H, m, yMax, stepY) {
     let g = "";
     for (let v = 0; v <= yMax + 1e-6; v += stepY) {
       const yy = H - m.b - (v / yMax) * (H - m.t - m.b);
       g += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${v === 0 ? "var(--axis)" : "var(--grid)"}" stroke-width="1"/>`;
       g += `<text class="axis-label" x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${money(v)}</text>`;
     }
-    const xStep = T > 30 ? 10 : 5;
-    for (let t = 0; t <= T; t += xStep) g += `<text class="axis-label" x="${x(t)}" y="${H - m.b + 18}" text-anchor="middle">${t === 0 ? "Start" : "Yr " + t}</text>`;
+    return g;
+  }
+  // Age labels along the x axis. x(t) maps years since retirement to pixels.
+  // last = the last year to label (T for lines, T - 1 for one bar per year).
+  function ageAxis(T, A, x, y0, last = T) {
+    const step = T > 30 ? 10 : 5;
+    let g = "";
+    for (let t = 0; t <= last; t += step) g += `<text class="axis-label" x="${x(t)}" y="${y0 + 18}" text-anchor="middle">${t === 0 ? "Age " + A : A + t}</text>`;
+    return g;
+  }
+
+  // ---------- where the spending comes from (stacked bars) ----------
+  const STREAM_COLORS = { "Social Security": "var(--s3)", "Pension": "var(--s2)", "Annuity": "var(--s4)" };
+  function renderIncome(out) {
+    const el = $("inc"), T = out.years, A = out.retirement_age, S = out.spending;
+    const streams = out.income.streams, total = out.income.total;
+    const gap = total.map((v) => Math.max(0, S - v));
+    const layers = streams.map((s) => ({ name: s.name, color: STREAM_COLORS[s.name] || "var(--s1)", values: s.values }))
+      .concat([{ name: "From the portfolio", color: "var(--band-inner)", values: gap }]);
+    $("incLegend").innerHTML = layers.map((l) => `<span><i style="background:${l.color}"></i>${l.name}</span>`).join("") +
+      `<span><i class="line" style="background:var(--ink-2)"></i>Spending goal</span>`;
+
+    const W = Math.max(300, el.clientWidth), H = Math.round(Math.max(200, Math.min(280, W * 0.32)));
+    const m = { l: 58, r: 14, t: 10, b: 30 };
+    const dataMax = Math.max(S, ...total.map((v, t) => v + gap[t]));
+    const stepY = niceStep(dataMax, 4), yMax = Math.max(stepY, Math.ceil(dataMax / stepY) * stepY);
+    const slot = (W - m.l - m.r) / T, bw = Math.max(2, slot * 0.78);
+    const x = (t) => m.l + t * slot + slot / 2;
+    const y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
+    let bars = "";
+    for (let t = 0; t < T; t++) {
+      let base = 0;
+      layers.forEach((l) => {
+        const v = l.values[t]; if (v <= 0) return;
+        bars += `<rect x="${(x(t) - bw / 2).toFixed(1)}" y="${y(base + v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(base) - y(base + v)).toFixed(1)}" fill="${l.color}"/>`;
+        base += v;
+      });
+    }
+    const xa = (t) => m.l + t * slot;   // axis positions at bar edges: label k under year k
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Spending by source and age">
+      ${moneyGrid(W, H, m, yMax, stepY)}${bars}
+      <line x1="${m.l}" x2="${W - m.r}" y1="${y(S)}" y2="${y(S)}" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      ${ageAxis(T, A, (t) => xa(t) + slot / 2, H - m.b, T - 1)}
+      <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="incHit"/>
+    </svg>`;
+    const tip = tipFor(el), hit = el.querySelector("#incHit");
+    hit.addEventListener("pointermove", (ev) => {
+      const r = el.getBoundingClientRect(), sx = (ev.clientX - r.left) * (W / r.width);
+      const t = Math.max(0, Math.min(T - 1, Math.floor((sx - m.l) / slot)));
+      tip.show(x(t) * (r.width / W), (ev.clientY - r.top),
+        `<div><b>Age ${A + t}</b></div>` + layers.map((l) => swatchRow(l.color, l.name, moneyFull(l.values[t]))).join("") + row("Spending goal", moneyFull(S)));
+    });
+    hit.addEventListener("pointerleave", () => tip.hide());
+
+    // insight
+    const ins = $("incInsight");
+    if (!streams.length) {
+      ins.textContent = `No guaranteed income in this plan, so the portfolio pays the full ${moneyFull(S)} every year. Turn on Social Security, a pension or an annuity to see how they share the load.`;
+      return;
+    }
+    const peak = total.indexOf(Math.max(...total));
+    const later = peak > 0 && total[peak] > total[0] + 1;
+    const cover = (t) => pct(Math.min(1, total[t] / S), 0);
+    let txt;
+    if (total[peak] <= 0) txt = `The income sources are set to $0, so the portfolio pays the full ${moneyFull(S)} every year.`;
+    else if (total[0] <= 0) txt = `Until age ${A + peak} the portfolio pays the full ${moneyFull(S)}. From then on guaranteed income covers ${cover(peak)} of the goal and the portfolio supplies ${moneyFull(gap[peak])} a year.`;
+    else if (later) txt = `Guaranteed income covers ${cover(0)} of the goal at ${A} and ${cover(peak)} from age ${A + peak}, so the portfolio supplies ${moneyFull(gap[0])} in the first year and ${moneyFull(gap[peak])} once all income has started.`;
+    else txt = `Guaranteed income covers ${cover(0)} of the goal, so the portfolio supplies ${moneyFull(gap[0])} in the first year.`;
+    if (streams.some((s) => !s.inflation_adjusted)) txt += " Fixed-dollar income loses value to inflation each year, so the gap the portfolio fills keeps growing.";
+    ins.textContent = txt;
+  }
+
+  // ---------- fan chart ----------
+  function renderFan(out) {
+    const el = $("fan"), T = out.years, A = out.retirement_age, P = out.percentiles, alive = out.still_funded;
+    const W = Math.max(300, el.clientWidth), H = Math.round(Math.max(230, Math.min(340, W * 0.42)));
+    const m = { l: 58, r: 14, t: 10, b: 30 };
+    const dataMax = Math.max(...P[4], out.invested);
+    const stepY = niceStep(dataMax, 4), yMax = Math.max(stepY, Math.ceil(dataMax / stepY) * stepY);
+    const x = (t) => m.l + (t / T) * (W - m.l - m.r);
+    const y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
     const band = (lo, hi) => {
       let d = ""; for (let t = 0; t <= T; t++) d += (t ? "L" : "M") + x(t).toFixed(1) + "," + y(hi[t]).toFixed(1);
       for (let t = T; t >= 0; t--) d += "L" + x(t).toFixed(1) + "," + y(lo[t]).toFixed(1);
       return d + "Z";
     };
-    let med = ""; for (let t = 0; t <= T; t++) med += (t ? "L" : "M") + x(t).toFixed(1) + "," + y(pcts[2][t]).toFixed(1);
-    const startY = y(1);
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Percentile bands of real portfolio value by year">
-      ${g}
-      <path d="${band(pcts[0], pcts[4])}" fill="var(--band-outer)"/>
-      <path d="${band(pcts[1], pcts[3])}" fill="var(--band-inner)"/>
+    let med = ""; for (let t = 0; t <= T; t++) med += (t ? "L" : "M") + x(t).toFixed(1) + "," + y(P[2][t]).toFixed(1);
+    const startY = y(out.invested);
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Percentile bands of real portfolio value by age">
+      ${moneyGrid(W, H, m, yMax, stepY)}${ageAxis(T, A, x, H - m.b)}
+      <path d="${band(P[0], P[4])}" fill="var(--band-outer)"/>
+      <path d="${band(P[1], P[3])}" fill="var(--band-inner)"/>
       <line x1="${m.l}" x2="${W - m.r}" y1="${startY}" y2="${startY}" stroke="var(--ink-2)" stroke-width="1" stroke-dasharray="3 4" opacity="0.6"/>
       <text class="axis-label" x="${m.l + 6}" y="${startY - 8}" text-anchor="start">Starting value</text>
       <path d="${med}" fill="none" stroke="var(--band-line)" stroke-width="2" stroke-linejoin="round"/>
@@ -706,67 +826,96 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
       <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="fanHit"/>
     </svg>`;
     const tip = tipFor(el), hit = el.querySelector("#fanHit"), xl = el.querySelector("#fanX"), dot = el.querySelector("#fanDot");
-    const move = (ev) => {
+    hit.addEventListener("pointermove", (ev) => {
       const r = el.getBoundingClientRect(), sx = (ev.clientX - r.left) * (W / r.width);
       const t = Math.max(0, Math.min(T, Math.round(((sx - m.l) / (W - m.l - m.r)) * T)));
       const px = x(t);
       xl.setAttribute("x1", px); xl.setAttribute("x2", px); xl.setAttribute("opacity", 0.5);
-      dot.setAttribute("cx", px); dot.setAttribute("cy", y(pcts[2][t])); dot.setAttribute("opacity", 1);
-      const row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
-      tip.show(px * (r.width / W), (y(pcts[2][t])) * (r.width / W),
-        `<div><b>${t === 0 ? "Start" : "End of year " + t}</b></div>` +
-        row("90th", money(pcts[4][t] * S)) + row("75th", money(pcts[3][t] * S)) + row("Median", money(pcts[2][t] * S)) +
-        row("25th", money(pcts[1][t] * S)) + row("10th", money(pcts[0][t] * S)) + row("Still funded", pct(alive[t])));
-    };
-    hit.addEventListener("pointermove", move);
+      dot.setAttribute("cx", px); dot.setAttribute("cy", y(P[2][t])); dot.setAttribute("opacity", 1);
+      tip.show(px * (r.width / W), y(P[2][t]) * (r.width / W),
+        `<div><b>Age ${A + t}</b></div>` +
+        row("90th", money(P[4][t])) + row("75th", money(P[3][t])) + row("Median", money(P[2][t])) +
+        row("25th", money(P[1][t])) + row("10th", money(P[0][t])) + row("Still funded", pct(alive[t])));
+    });
     hit.addEventListener("pointerleave", () => { tip.hide(); xl.setAttribute("opacity", 0); dot.setAttribute("opacity", 0); });
 
-    // table
-    let rows = "";
-    for (let t = 0; t <= T; t += 5) rows += `<tr><td>${t === 0 ? "Start" : "Year " + t}</td>${[0, 1, 2, 3, 4].map((j) => `<td>${moneyFull(pcts[j][t] * S)}</td>`).join("")}<td>${pct(alive[t])}</td></tr>`;
-    if (T % 5) rows += `<tr><td>Year ${T}</td>${[0, 1, 2, 3, 4].map((j) => `<td>${moneyFull(pcts[j][T] * S)}</td>`).join("")}<td>${pct(alive[T])}</td></tr>`;
-    $("fanTable").innerHTML = `<table class="data"><thead><tr><th>Year</th><th>10th</th><th>25th</th><th>Median</th><th>75th</th><th>90th</th><th>Still funded</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const tr = (t) => `<tr><td>${A + t}</td>${[0, 1, 2, 3, 4].map((j) => `<td>${moneyFull(P[j][t])}</td>`).join("")}<td>${pct(alive[t])}</td></tr>`;
+    let rows = ""; for (let t = 0; t <= T; t += 5) rows += tr(t); if (T % 5) rows += tr(T);
+    $("fanTable").innerHTML = `<table class="data"><thead><tr><th>Age</th><th>10th</th><th>25th</th><th>Median</th><th>75th</th><th>90th</th><th>Still funded</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  // ---------- when the money runs short (bars) ----------
+  function renderShort(out) {
+    const el = $("short"), T = out.years, A = out.retirement_age, f = out.first_short, alive = out.still_funded, s = out.summary;
+    if (s.p_short === 0) {
+      el.innerHTML = `<p class="empty">No simulated retirement ran short.</p>`;
+      $("shortInsight").textContent = "";
+      return;
+    }
+    const W = Math.max(300, el.clientWidth), H = Math.round(Math.max(180, Math.min(240, W * 0.28)));
+    const m = { l: 46, r: 14, t: 10, b: 30 };
+    const dataMax = Math.max(...f);
+    const stepY = niceStep(dataMax, 4), yMax = Math.max(stepY, Math.ceil(dataMax / stepY) * stepY);
+    const slot = (W - m.l - m.r) / T, bw = Math.max(2, slot * 0.72);
+    const x = (t) => m.l + t * slot + slot / 2;
+    const y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
+    let g = "";
+    for (let v = 0; v <= yMax + 1e-9; v += stepY) {
+      g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? "var(--axis)" : "var(--grid)"}"/>`;
+      g += `<text class="axis-label" x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${pct(v, yMax < 0.02 ? 1 : 0)}</text>`;
+    }
+    let bars = "";
+    for (let t = 0; t < T; t++) if (f[t] > 0) bars += `<path d="${barPath(x(t) - bw / 2, y(f[t]), bw, y(0) - y(f[t]), 2)}" fill="var(--s2)"/>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Share of retirements first running short at each age">
+      ${g}${bars}${ageAxis(T, A, x, H - m.b, T - 1)}
+      <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="shortHit"/>
+    </svg>`;
+    const tip = tipFor(el), hit = el.querySelector("#shortHit");
+    hit.addEventListener("pointermove", (ev) => {
+      const r = el.getBoundingClientRect(), sx = (ev.clientX - r.left) * (W / r.width);
+      const t = Math.max(0, Math.min(T - 1, Math.floor((sx - m.l) / slot)));
+      tip.show(x(t) * (r.width / W), ev.clientY - r.top,
+        `<div><b>Age ${A + t}</b></div>` + row("First run short now", pct(f[t], 2)) + row("Still funded after", pct(alive[t + 1])));
+    });
+    hit.addEventListener("pointerleave", () => tip.hide());
+
+    let worst = 0; for (let t = 1; t < T; t++) if (f[t] > f[worst]) worst = t;
+    let txt = `${pct(s.p_short)} of retirements run short at some point. Half of those have run short by age ${A + Math.round(s.median_fail_year) - 1}; the single riskiest year is age ${A + worst}.`;
+    if (out.income.streams.length && s.median_floor_if_short !== null)
+      txt += ` Guaranteed income keeps paying after the portfolio is empty, so spending drops to a median ${pct(s.median_floor_if_short, 0)} of the goal instead of to zero.`;
+    $("shortInsight").textContent = txt;
   }
 
   // ---------- sequence lines ----------
-  function renderSeq(res) {
-    const el = $("seq"), { c, variants } = res, T = c.T, S = c.S;
+  const SEQ_NAMES = ["Worst years first", "Simulated order", "Best years first"];
+  const SEQ_COLS = ["var(--s2)", "var(--s1)", "var(--s3)"];
+  function renderSeq(out) {
+    const el = $("seq"), T = out.years, A = out.retirement_age, R = out.reorder;
     const W = Math.max(280, el.clientWidth), H = Math.round(Math.max(220, Math.min(290, W * 0.6)));
     const m = { l: 54, r: 12, t: 10, b: 30 };
-    const dataMax = Math.max(...variants.map((v) => Math.max(...v.bal))) * S;
+    const dataMax = Math.max(...SEQ_NAMES.map((n) => Math.max(...R.balances[n])));
     const stepY = niceStep(dataMax, 4), yMax = Math.max(stepY, Math.ceil(dataMax / stepY) * stepY);
     const x = (t) => m.l + (t / T) * (W - m.l - m.r);
-    const y = (v) => H - m.b - (v * S / yMax) * (H - m.t - m.b);
-    let g = "";
-    for (let v = 0; v <= yMax + 1e-6; v += stepY) {
-      const yy = H - m.b - (v / yMax) * (H - m.t - m.b);
-      g += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${v === 0 ? "var(--axis)" : "var(--grid)"}"/>`;
-      g += `<text class="axis-label" x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${money(v)}</text>`;
-    }
-    const xStep = T > 30 ? 10 : 5;
-    for (let t = 0; t <= T; t += xStep) g += `<text class="axis-label" x="${x(t)}" y="${H - m.b + 18}" text-anchor="middle">${t === 0 ? "Start" : "Yr " + t}</text>`;
-    const cols = ["var(--s2)", "var(--s1)", "var(--s3)"];
+    const y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
     let lines = "";
-    variants.forEach((v, k) => {
-      const end = v.fail ? v.fail : T;
-      let d = ""; for (let t = 0; t <= end; t++) d += (t ? "L" : "M") + x(t).toFixed(1) + "," + y(v.bal[t]).toFixed(1);
-      lines += `<path d="${d}" fill="none" stroke="${cols[k]}" stroke-width="2" stroke-linejoin="round"/>`;
-      if (v.fail) lines += `<circle cx="${x(v.fail)}" cy="${y(0)}" r="4.5" fill="${cols[k]}" stroke="var(--surface)" stroke-width="2"/>`;
+    SEQ_NAMES.forEach((n, k) => {
+      const b = R.balances[n], fail = R.fail_year[n];
+      let d = ""; for (let t = 0; t <= T; t++) d += (t ? "L" : "M") + x(t).toFixed(1) + "," + y(b[t]).toFixed(1);
+      lines += `<path d="${d}" fill="none" stroke="${SEQ_COLS[k]}" stroke-width="2" stroke-linejoin="round"/>`;
+      if (fail) lines += `<circle cx="${x(fail)}" cy="${y(0)}" r="4.5" fill="${SEQ_COLS[k]}" stroke="var(--surface)" stroke-width="2"/>`;
     });
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Three orderings of the same annual returns">
-      ${g}${lines}
+      ${moneyGrid(W, H, m, yMax, stepY)}${ageAxis(T, A, x, H - m.b)}${lines}
       <line id="seqX" y1="${m.t}" y2="${H - m.b}" stroke="var(--ink-2)" opacity="0"/>
       <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="seqHit"/>
     </svg>`;
     const tip = tipFor(el), hit = el.querySelector("#seqHit"), xl = el.querySelector("#seqX");
-    const names = ["Worst first", "Simulated", "Best first"];
     hit.addEventListener("pointermove", (ev) => {
       const r = el.getBoundingClientRect(), sx = (ev.clientX - r.left) * (W / r.width);
       const t = Math.max(0, Math.min(T, Math.round(((sx - m.l) / (W - m.l - m.r)) * T)));
       xl.setAttribute("x1", x(t)); xl.setAttribute("x2", x(t)); xl.setAttribute("opacity", 0.5);
-      tip.show(x(t) * (r.width / W), (ev.clientY - r.top),
-        `<div><b>${t === 0 ? "Start" : "End of year " + t}</b></div>` +
-        variants.map((v, k) => `<div class="row"><span><i class="sw" style="background:${cols[k]}"></i>${names[k]}</span><b>${v.fail && t >= v.fail ? "Depleted" : money(v.bal[t] * S)}</b></div>`).join(""));
+      tip.show(x(t) * (r.width / W), ev.clientY - r.top, `<div><b>Age ${A + t}</b></div>` +
+        SEQ_NAMES.map((n, k) => swatchRow(SEQ_COLS[k], n, money(R.balances[n][t]))).join(""));
     });
     hit.addEventListener("pointerleave", () => { tip.hide(); xl.setAttribute("opacity", 0); });
   }
@@ -777,8 +926,8 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
     r = Math.min(r, w / 2, h);
     return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
   }
-  function renderQuint(res) {
-    const el = $("quint"), { qFirst, qLast, L } = res;
+  function renderQuint(out) {
+    const el = $("quint"), Q = out.sequence, early = Q.early, late = Q.late, L = Q.window;
     const W = Math.max(280, el.clientWidth), H = Math.round(Math.max(220, Math.min(290, W * 0.6)));
     const m = { l: 44, r: 8, t: 10, b: 44 };
     const y = (p) => H - m.b - p * (H - m.t - m.b);
@@ -791,17 +940,15 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
     const labels = ["Worst fifth", "2nd", "3rd", "4th", "Best fifth"];
     let bars = "";
     for (let q = 0; q < 5; q++) {
-      const cx = m.l + gw * q + gw / 2;
-      const xa = cx - bw - gap / 2, xb = cx + gap / 2;
-      bars += `<path class="qb" data-q="${q}" data-s="0" d="${barPath(xa, y(qFirst[q].succ), bw, y(0) - y(qFirst[q].succ), 4)}" fill="var(--s1)"/>`;
-      bars += `<path class="qb" data-q="${q}" data-s="1" d="${barPath(xb, y(qLast[q].succ), bw, y(0) - y(qLast[q].succ), 4)}" fill="var(--s2)"/>`;
+      const cx = m.l + gw * q + gw / 2, xa = cx - bw - gap / 2, xb = cx + gap / 2;
+      bars += `<path class="qb" data-q="${q}" d="${barPath(xa, y(early[q].success), bw, y(0) - y(early[q].success), 4)}" fill="var(--s1)"/>`;
+      bars += `<path class="qb" data-q="${q}" d="${barPath(xb, y(late[q].success), bw, y(0) - y(late[q].success), 4)}" fill="var(--s2)"/>`;
       bars += `<text class="axis-label" x="${cx}" y="${H - m.b + 17}" text-anchor="middle">${labels[q]}</text>`;
       bars += `<rect class="qhit" data-q="${q}" x="${m.l + gw * q}" y="${m.t}" width="${gw}" height="${H - m.t - m.b}" fill="transparent"/>`;
     }
-    // direct labels on the extremes of the first-decade series
     [0, 4].forEach((q) => {
       const cx = m.l + gw * q + gw / 2, xa = cx - bw - gap / 2;
-      bars += `<text x="${xa + bw / 2}" y="${y(qFirst[q].succ) - 6}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">${Math.round(qFirst[q].succ * 100)}%</text>`;
+      bars += `<text x="${xa + bw / 2}" y="${y(early[q].success) - 6}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">${Math.round(early[q].success * 100)}%</text>`;
     });
     bars += `<text class="axis-label" x="${(m.l + W - m.r) / 2}" y="${H - 6}" text-anchor="middle">Paths ranked by annualized return in that ${L}-year window</text>`;
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Success rate by return quintile">${g}${bars}</svg>`;
@@ -810,140 +957,119 @@ details.tbl .scroll { overflow-x: auto; margin-top: 8px; }
       h.addEventListener("pointermove", (ev) => {
         const q = +h.dataset.q, r = el.getBoundingClientRect();
         el.querySelectorAll(".qb").forEach((b) => b.setAttribute("opacity", +b.dataset.q === q ? 1 : 0.45));
-        tip.show(ev.clientX - r.left, ev.clientY - r.top,
-          `<div><b>${labels[q]} of paths</b></div>` +
-          `<div class="row"><span><i class="sw" style="background:var(--s1)"></i>First ${L} yrs</span><b>${pct(qFirst[q].succ)}</b></div>` +
-          `<div class="row"><span style="padding-left:15px">avg return</span><span>${pct(qFirst[q].ret)}/yr</span></div>` +
-          `<div class="row"><span><i class="sw" style="background:var(--s2)"></i>Final ${L} yrs</span><b>${pct(qLast[q].succ)}</b></div>` +
-          `<div class="row"><span style="padding-left:15px">avg return</span><span>${pct(qLast[q].ret)}/yr</span></div>`);
+        tip.show(ev.clientX - r.left, ev.clientY - r.top, `<div><b>${labels[q]} of paths</b></div>` +
+          swatchRow("var(--s1)", `First ${L} yrs`, pct(early[q].success)) +
+          `<div class="row"><span style="padding-left:15px">avg return</span><span>${pct(early[q].avg_return)}/yr</span></div>` +
+          swatchRow("var(--s2)", `Final ${L} yrs`, pct(late[q].success)) +
+          `<div class="row"><span style="padding-left:15px">avg return</span><span>${pct(late[q].avg_return)}/yr</span></div>`);
       });
       h.addEventListener("pointerleave", () => { tip.hide(); el.querySelectorAll(".qb").forEach((b) => b.setAttribute("opacity", 1)); });
     });
   }
 
-  // ---------- summary ----------
-  function renderSummary(res) {
-    const { c, st, endSorted, failsSorted, minWSorted, cuts, below } = res, S = c.S, N = c.N;
-    $("tSucc").textContent = pct(st.p);
-    const pill = $("tPill"), tgt = Math.round(c.target * 100);
-    if (st.p >= c.target) { pill.className = "pill good"; pill.textContent = `At or above your ${tgt}% target`; }
+  // ---------- headline tiles ----------
+  function renderSummary(out, c) {
+    const s = out.summary, N = out.n_paths, A = out.retirement_age, target = parseFloat($("target").value);
+    $("tSucc").textContent = pct(s.success);
+    const pill = $("tPill"), tgt = Math.round(target * 100);
+    if (s.success >= target) { pill.className = "pill good"; pill.textContent = `At or above your ${tgt}% target`; }
     else { pill.className = "pill warn"; pill.textContent = `Below your ${tgt}% target`; }
-    // Wilson interval for independent paths; pair-based normal interval for antithetic pairs.
-    const [lo, hi] = c.anti ? [Math.max(0, st.p - 1.96 * st.se), Math.min(1, st.p + 1.96 * st.se)] : wilson(st.p, N);
-    let sub = `95% CI ${pct(lo)}–${pct(hi)} (sampling error only) · SE ${pct(st.se, 2)} over ${N.toLocaleString()} paths`;
-    if (c.anti && st.naive > 0) sub += ` · antithetic SE ${st.se < st.naive ? Math.round((1 - st.se / st.naive) * 100) + "% below" : "not below"} plain MC`;
+    let sub = `95% CI ${pct(s.ci_low)}–${pct(s.ci_high)} (sampling error only) · SE ${pct(s.se, 2)} over ${N.toLocaleString()} paths`;
+    if (c.antithetic && c.model !== "bootstrap" && s.se_plain > 0)
+      sub += ` · antithetic SE ${s.se < s.se_plain ? Math.round((1 - s.se / s.se_plain) * 100) + "% below" : "not below"} plain MC`;
     $("tSuccSub").textContent = sub;
-    $("tMed").textContent = money(quantileSorted(endSorted, 0.5) * S);
-    $("tP10").textContent = money(quantileSorted(endSorted, 0.1) * S);
-    if (c.rule === "guard") {
+    $("tAlt").textContent = out.alt
+      ? `Under ${out.alt.market === "muted" ? "muted forward-looking" : "US history 1928–2025"} assumptions: ${pct(out.alt.success)}. Changing the assumptions moves this estimate far more than sampling error does.`
+      : "The History model replays actual returns, so there are no assumptions to swap.";
+    $("tMed").textContent = money(s.median_terminal);
+    $("tP10").textContent = money(s.p10_terminal);
+    if (c.rule === "guardrails") {
       $("t4k").textContent = "Lowest yearly spending, median path";
-      $("t4v").textContent = pct(quantileSorted(minWSorted, 0.5) / c.rate, 0);
-      $("t4s").textContent = `of the starting ${money(c.rate * S)}/yr. In ${pct(below / N, 1)} of paths spending fell below 80% of that, which counts as a failure; ${pct(cuts / N, 0)} hit the cut guardrail at least once. 10th-percentile low point ${money(quantileSorted(minWSorted, 0.1) * S)}/yr.`;
+      $("t4v").textContent = pct(s.median_lowest_spending, 0);
+      $("t4s").textContent = `of the ${money(out.spending)}/yr goal. In ${pct(s.p_below_floor)} of paths spending fell below 80% of the goal, which counts as a failure; ${pct(s.p_any_cut, 0)} hit the cut guardrail at least once.`;
     } else {
-      $("t4k").textContent = "When it fails";
-      if (failsSorted.length) {
-        $("t4v").textContent = "Year " + quantileSorted(failsSorted, 0.5);
-        $("t4s").textContent = `median depletion year across the ${pct(failsSorted.length / N)} of paths that run out`;
-      } else { $("t4v").textContent = "Never"; $("t4s").textContent = "no simulated path ran out"; }
+      $("t4k").textContent = "When it runs short";
+      if (s.median_fail_year) {
+        $("t4v").textContent = "Age " + (A + Math.round(s.median_fail_year) - 1);
+        $("t4s").textContent = `median age of the first shortfall, across the ${pct(s.p_short)} of paths that run short`;
+      } else { $("t4v").textContent = "Never"; $("t4s").textContent = "no simulated path ran short"; }
     }
   }
 
-  function renderInsights(res) {
-    const { c, pcts, alive, qFirst, qLast, L, variants, geo } = res, T = c.T, S = c.S;
+  function renderInsights(out) {
+    const T = out.years, A = out.retirement_age, P = out.percentiles, alive = out.still_funded, R = out.reorder, Q = out.sequence;
     const half = Math.round(T / 2);
-    $("fanInsight").textContent = `Halfway through (year ${half}), the median portfolio holds ${money(pcts[2][half] * S)} in today’s dollars and ${pct(alive[half])} of paths are still funded. ` + (pcts[0][T] > 0
-      ? `By year ${T}, 1 in 10 paths sits below ${money(pcts[0][T] * S)}.`
-      : `By year ${T}, ${pct(1 - alive[T])} of paths have run dry, which is why the bad-case ending balance is $0.`);
-    const [bad, , good] = variants;
-    const fate = (v) => v.fail ? `runs out in year ${v.fail}` : `ends with ${money(v.end * S)}`;
-    $("seqInsight").textContent = `All three lines earn the same ${pct(geo)} a year over ${T} years, taken from the simulated path with the median return. With the worst years first the portfolio ${fate(bad)}; with the best years first it ${fate(good)}.`;
-    const spreadA = qFirst[4].succ - qFirst[0].succ, spreadB = qLast[4].succ - qLast[0].succ;
+    $("fanInsight").textContent = `At age ${A + half}, the median portfolio holds ${money(P[2][half])} in today’s dollars and ${pct(alive[half])} of paths are still funded. ` +
+      (P[0][T] > 0 ? `By age ${A + T}, 1 in 10 paths sits below ${money(P[0][T])}.` : `By age ${A + T}, ${pct(1 - alive[T])} of paths have run short, which is why the bad-case ending balance is $0.`);
+    const fate = (n) => R.fail_year[n] ? `runs short at age ${A + R.fail_year[n] - 1}` : `ends with ${money(R.balances[n][T])}`;
+    $("seqInsight").textContent = `All three lines earn the same ${pct(R.annualized_return)} a year over ${T} years, taken from the simulated path with the median return. With the worst years first the portfolio ${fate(SEQ_NAMES[0])}; with the best years first it ${fate(SEQ_NAMES[2])}.`;
+    const L = Q.window, e = Q.early, l = Q.late;
     $("lgAText").textContent = `Grouped by first ${L} years`;
     $("lgBText").textContent = `Grouped by final ${L} years`;
-    $("quintInsight").textContent = `When the first ${L} years land in the worst fifth, ${pct(qFirst[0].succ, 0)} of portfolios last; in the best fifth, ${pct(qFirst[4].succ, 0)}. Ranking by the final ${L} years instead moves success by only ${Math.round(spreadB * 100)} points versus ${Math.round(spreadA * 100)}.`;
-  }
-
-  function renderStaticLabels(c) {
-    $("rateOut").textContent = (c.rate * 100).toFixed(1) + "%";
-    $("rateHint").textContent = `${moneyFull(c.rate * c.S)} in year one, in today’s dollars`;
-    $("yearsOut").textContent = c.T + " years";
-    $("stockOut").textContent = `${c.stock}% / ${100 - c.stock}%`;
-    $("feeOut").textContent = (c.fee * 100).toFixed(2) + "%";
-    $("ruleHint").textContent = c.rule === "guard"
-      ? "Spending flexes: cut 10% when the withdrawal rate runs 20% high, raise 10% when 20% low. Success also requires spending to stay at or above 80% of the starting amount."
-      : "Same inflation-adjusted amount every year, whatever markets do.";
+    $("quintInsight").textContent = `When the first ${L} years land in the worst fifth, ${pct(e[0].success, 0)} of portfolios last; in the best fifth, ${pct(e[4].success, 0)}. Ranking by the final ${L} years instead moves success by only ${Math.round((l[4].success - l[0].success) * 100)} points versus ${Math.round((e[4].success - e[0].success) * 100)}.`;
   }
 
   // ---------- heatmap ----------
-  const H_RATES = [2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5];
-  const H_STOCKS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0];
-  let heatCache = { key: null, vals: null, nh: 0 };
-  function computeHeat(c, R) {
-    const key = R.key + "|" + c.fee + "|" + c.rule;
-    if (heatCache.key === key) return heatCache;
-    const T = c.T, nh = Math.min(c.N, 10000), guard = c.rule === "guard";
-    const vals = H_STOCKS.map((s) => H_RATES.map((r) => {
-      let ok = 0; const w = s / 100, rate = r / 100;
-      for (let i = 0; i < nh; i++) { runPath(R.Rs, R.Rb, i * T, T, w, c.fee, rate, guard, null, 0); ok += OUT.ok; }
-      return ok / nh;
-    }));
-    heatCache = { key, vals, nh };
-    return heatCache;
-  }
-  function renderHeat(c, hc) {
+  function renderHeat(g, c) {
+    if (!g) return;
     const el = $("heat");
-    let html = `<div class="hd" aria-hidden="true"></div>` + H_RATES.map((r) => `<div class="hd">${r.toFixed(1)}%</div>`).join("");
-    H_STOCKS.forEach((s, i) => {
-      html += `<div class="rl">${s}%</div>`;
-      H_RATES.forEach((r, j) => {
-        const p = hc.vals[i][j], f = Math.max(4, Math.round(p * 100));
-        const cur = Math.abs(c.rate * 100 - r) < 1e-6 && c.stock === s;
-        html += `<button type="button" class="${f >= 72 ? "hi" : ""}${cur ? " cur" : ""}" style="background:color-mix(in srgb, var(--heat) ${f}%, var(--surface))" data-r="${r}" data-s="${s}" title="${s}% stocks, ${r.toFixed(1)}% withdrawal: ${pct(p)} success" aria-label="${s}% stocks, ${r.toFixed(1)}% withdrawal, ${pct(p)} success">${Math.round(p * 100)}</button>`;
+    let html = `<div class="hd" aria-hidden="true"></div>` + g.rates.map((r) => `<div class="hd">${(r * 100).toFixed(1)}%</div>`).join("");
+    const curRate = c.portfolio > 0 ? c.spending / c.portfolio : -1;
+    g.stocks.forEach((s, i) => {
+      html += `<div class="rl">${Math.round(s * 100)}%</div>`;
+      g.rates.forEach((r, j) => {
+        const p = g.values[i][j], f = Math.max(4, Math.round(p * 100));
+        const cur = Math.abs(curRate - r) < 1e-6 && Math.abs(c.stock_share - s) < 1e-6;
+        html += `<button type="button" class="${f >= 72 ? "hi" : ""}${cur ? " cur" : ""}" style="background:color-mix(in srgb, var(--heat) ${f}%, var(--surface))" data-r="${r}" data-s="${s}" aria-label="${Math.round(s * 100)}% stocks, spending ${(r * 100).toFixed(1)}% of the portfolio, ${pct(p)} success" title="${Math.round(s * 100)}% stocks, spending ${moneyFull(r * c.portfolio)}/yr: ${pct(p)} success">${Math.round(p * 100)}</button>`;
       });
     });
     el.innerHTML = html;
     el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
-      $("rate").value = b.dataset.r; $("stock").value = b.dataset.s; schedule(0);
+      $("spend").value = Math.round(+b.dataset.r * readForm().portfolio);
+      $("stock").value = Math.round(+b.dataset.s * 100);
+      $("scenario").value = "custom"; applyScenario("custom");
+      schedule(0);
     }));
-    $("heatStatus").textContent = c.N > hc.nh ? `Cells use the first ${hc.nh.toLocaleString()} paths to stay responsive; the headline figure uses all ${c.N.toLocaleString()}.` : "";
+    $("heatStatus").textContent = `Cells use ${g.n_paths.toLocaleString()} paths each.`;
   }
 
-  // ---------- orchestration ----------
-  let last = null, timer = null, heatTimer = null;
-  function run() {
-    const c = readCfg();
-    renderStaticLabels(c);
-    const R = getReturns(c);
-    const res = simulate(c, R);
-    last = res;
-    renderSummary(res); renderFan(res); renderSeq(res); renderQuint(res); renderInsights(res);
-    const alt = altSuccess(c);
-    $("tAlt").textContent = `Under ${alt.label}: ${pct(alt.p)}. Changing the assumptions moves this estimate far more than sampling error does.`;
-    clearTimeout(heatTimer);
-    const needs = heatCache.key !== R.key + "|" + c.fee + "|" + c.rule;
-    if (needs) $("heatStatus").textContent = "Updating the grid…";
-    heatTimer = setTimeout(() => renderHeat(c, computeHeat(c, R)), needs ? 30 : 0);
+  // ======================================================================
+  // Wiring
+  // ======================================================================
+  const controls = $("controls");
+  function onEdit(e) {
+    const t = e.target;
+    if (t.id === "scenario" || t.id === "preset") return;          // handled on "change" below
+    if (t.dataset.ui !== undefined) { if (lastOut) renderSummary(lastOut, lastCfg); return; }
+    if (t.dataset.plan !== undefined && $("scenario").value !== "custom") { $("scenario").value = "custom"; applyScenario("custom"); }
+    if (t.dataset.market !== undefined) $("preset").value = "custom";
+    syncForm(readForm());
+    schedule();
   }
-  function schedule(ms) { clearTimeout(timer); timer = setTimeout(run, ms === undefined ? 120 : ms); }
-
-  function applyPreset(k) {
-    const p = PRESETS[k]; if (!p) return;
-    $("ms").value = p.ms; $("ss").value = p.ss; $("mb").value = p.mb; $("sb").value = p.sb; $("rho").value = p.rho;
-  }
-  applyPreset("hist");
-  $("preset").addEventListener("change", (e) => { applyPreset(e.target.value); schedule(0); });
-  ["ms", "ss", "mb", "sb", "rho"].forEach((id) => $(id).addEventListener("input", () => { $("preset").value = "custom"; schedule(); }));
-  ["start", "rate", "years", "stock", "fee", "target", "nsim", "seed", "anti"].forEach((id) => $(id).addEventListener("input", () => schedule()));
-  document.querySelectorAll('input[name=rule], input[name=model]').forEach((r) => r.addEventListener("change", () => schedule(0)));
+  controls.addEventListener("input", onEdit);
+  controls.addEventListener("change", (e) => {
+    if (e.target.id === "scenario") { applyScenario(e.target.value); syncForm(readForm()); schedule(0); }
+    else if (e.target.id === "preset") { fillMarket(e.target.value); schedule(0); }
+    else if (e.target.type === "radio" || e.target.type === "checkbox" || e.target.tagName === "SELECT") onEdit(e);
+  });
 
   let rw = 0;
   new ResizeObserver(() => {
     const w = $("fan").clientWidth;
-    if (last && Math.abs(w - rw) > 4) { rw = w; renderFan(last); renderSeq(last); renderQuint(last); }
+    if (lastOut && Math.abs(w - rw) > 4) { rw = w; renderAll(); }
   }).observe(document.querySelector(".results"));
 
-  run();
-  rw = $("fan").clientWidth;
+  // Start: get the presets from Python, fill the form, run the first simulation.
+  syncForm(readForm());
+  callPython("setup").then((setup) => {
+    SETUP = setup;
+    $("scenario").innerHTML = Object.entries(setup.scenarios).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join("") + `<option value="custom">Custom</option>`;
+    $("scenario").value = "classic";
+    applyScenario("classic");
+    fillMarket("historical");
+    syncForm(readForm());
+    schedule(0);
+  });
 })();
 </script>
 </body>

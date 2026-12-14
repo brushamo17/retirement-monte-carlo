@@ -18,7 +18,7 @@
 - **Guardrails have a hidden cost.** Flexible spending almost never runs out of money (99.7%), but 1 in 4 retirees see spending fall below 80% of the plan along the way. Taking the cuts from discretionary spending first keeps essentials covered in **99.7%** of retirements instead of 89%, at almost no cost in lifetime discretionary spending.
 - An inflation-adjusted annuity cuts the chance of running short from 15.1% to 11.9% and raises the spending floor from 40% to 62% of the goal, at the cost of a smaller bequest.
 
-The browser demo covers the core model; the Python package adds Social Security, pensions, annuities, random lifespans, essential vs discretionary spending and the historical bootstrap. The project applies the simulation methods from Georgia Tech's ISyE 3044 to the retirement-income questions at the core of financial planning.
+The browser demo runs this Python package itself, in the browser, through [Pyodide](https://pyodide.org): Social Security, pensions, annuities, preset scenarios and the historical bootstrap are all live there. The package adds random lifespans, essential vs discretionary spending and the robustness experiments. The project applies the simulation methods from Georgia Tech's ISyE 3044 to the retirement-income questions at the core of financial planning.
 
 ---
 
@@ -33,7 +33,7 @@ pip install -r requirements.txt
 
 python run_example.py              # prints the results below, saves the charts to figures/
 python research.py                 # robustness experiments (about a minute)
-pytest -q                          # 43 tests
+pytest -q                          # 60 tests
 ```
 
 Minimal use:
@@ -82,7 +82,7 @@ All figures come from `python run_example.py` (10,000 paths, seed 3044, lognorma
 | Historical block bootstrap | 90.0% |
 | Guardrails spending rule | 75.2%: never ran out in 99.6% of paths, but spending fell below 80% of the plan in 24.7% |
 
-The browser version, written separately in JavaScript with a different random number generator, gets 89.0% for the same inputs, within sampling error of 89.4%. Agreement like this catches many kinds of bugs, such as a wrong formula or an off-by-one year, but it can't prove there are none: both versions share the same design and assumptions.
+An earlier browser version, written separately in JavaScript with a different random number generator, got 89.0% for the same inputs, within sampling error of 89.4%. Agreement like this catches many kinds of bugs, such as a wrong formula or an off-by-one year, but it can't prove there are none: both versions shared the same design and assumptions. The demo now runs this Python package directly, so it shows exactly 89.4%.
 
 ![Fan chart](figures/fan_chart.png)
 
@@ -316,11 +316,17 @@ retirement_mc/
   analysis.py     success grid and scenario comparisons (CRN), paired differences,
                   sequence-risk quintiles, reorder demo, historical backtest
   plots.py        matplotlib charts
+  web.py          JSON bridge for the browser demo: inputs in, chart data out
 run_example.py    reproduces the Results section
 research.py       reproduces the Robustness section
-tests/            43 pytest checks
-docs/index.html   the browser version (served by GitHub Pages)
+tests/            60 pytest checks
+tools/build_demo.py  bundles the package into docs/retirement_mc.zip for the demo
+docs/             the browser demo (served by GitHub Pages)
+  index.html      form and charts (JavaScript draws, Python computes)
+  worker.js       loads Pyodide, NumPy and the package in a background thread
 ```
+
+**How does the demo run Python?** [Pyodide](https://pyodide.org) is CPython and NumPy compiled to WebAssembly. `docs/worker.js` loads it in a Web Worker, unpacks `docs/retirement_mc.zip` (this package) and calls `retirement_mc.web.run()` with the form values as JSON. The page only draws what comes back, so there is one model, one random number generator and one test suite. After changing the package, run `python tools/build_demo.py` to refresh the zip; a test fails if you forget.
 
 **Why loop over years but not over paths?** Each year depends on the previous year's balance, so time is sequential. Paths are independent of each other, so NumPy processes all of them at once with array operations. The full example runs in about 3 seconds.
 
@@ -336,6 +342,7 @@ docs/index.html   the browser version (served by GitHub Pages)
 - Surplus income is reinvested or spent as configured.
 - The Wilson interval stays honest at 0% and 100% and matches the textbook interval near the middle.
 - Comparisons respect each plan's own mortality, and the CRN grid is monotone.
+- The demo's bridge returns exactly what the package computes directly, every preset scenario runs, bad inputs come back as a readable error, and the bundled zip matches the source.
 
 ---
 
@@ -355,6 +362,7 @@ docs/index.html   the browser version (served by GitHub Pages)
 - Stochastic inflation correlated with bond returns, drawn from the same historical data
 - Joint-life mortality for couples and survivor benefits
 - Tax-aware withdrawal ordering across account types
+- In the demo: side-by-side scenario comparison, a sensitivity chart, and random lifespans
 
 ---
 
@@ -373,6 +381,6 @@ Design priorities:
 
 - **Headline probabilities come with a confidence interval.** A simulated success rate is an estimate, not a fact, and the interval shows how much to trust it.
 - **Success rate isn't the only measure.** A yes/no success rate undervalues guarantees like annuities, which make bad outcomes less severe. So the results also report the spending floor when money runs short and the amount left at death.
-- **Anyone can try it.** A browser version of the core model is hosted on GitHub Pages, so it runs without installing Python.
+- **Anyone can try it.** The demo on GitHub Pages runs the real Python package in the browser, so nothing needs installing and the numbers match this README.
 
 I developed this with Claude (Anthropic) as an AI coding assistant. Questions and feedback are welcome: kai606@gmail.com.
